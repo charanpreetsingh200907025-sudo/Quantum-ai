@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>QuantumSage Perfect</title>
+<style>
+body { font-family: Arial; background:#0b0b23; color:#fff; }
+#chat { max-width:700px; margin:50px auto; padding:20px; background:#1a1a3d; border-radius:10px; min-height:500px; overflow-y:auto; }
+.message { margin:10px 0; padding:10px; border-radius:5px; }
+.user { background:#3333ff; text-align:right; }
+.ai { background:#4444aa; text-align:left; }
+#inputArea { display:flex; max-width:700px; margin:0 auto; margin-top:10px; }
+#userInput { flex:1; padding:10px; border-radius:5px; border:none; }
+#sendBtn, #voiceBtn { padding:10px; margin-left:5px; border-radius:5px; border:none; cursor:pointer; }
+#sendBtn { background:#00ff99; }
+#voiceBtn { background:#ff9933; }
+</style>
+</head>
+<body>
+
+<div id="chat">
+  <div class="message ai">
+    Greetings, traveler. I am QuantumSage Perfect, your zero-cost, browser-based GPT-like AI. Ask me anything, and I will reason, synthesize, and answer using multiple free knowledge sources.
+  </div>
+</div>
+
+<div id="inputArea">
+  <input type="text" id="userInput" placeholder="Ask me anything..." />
+  <button id="sendBtn">Send</button>
+  <button id="voiceBtn">🎤</button>
+</div>
+
+<script>
+// ---------------- CACHE ----------------
+const cache = {
+  "M.S. Dhoni": "Mahendra Singh Dhoni is a legendary Indian cricketer and former captain of the Indian national team...",
+  "Brazil Capital": "The capital of Brazil is Brasília, built in 1960 as the administrative center of the country.",
+  "Sky Blue": "The sky appears blue due to Rayleigh scattering..."
+};
+
+// ---------------- UTILS ----------------
+const chat = document.getElementById('chat');
+const input = document.getElementById('userInput');
+const sendBtn = document.getElementById('sendBtn');
+const voiceBtn = document.getElementById('voiceBtn');
+
+function appendMessage(sender,text){
+  const div=document.createElement('div');
+  div.className='message '+sender;
+  div.innerText=text;
+  chat.appendChild(div);
+  chat.scrollTop=chat.scrollHeight;
+}
+
+function detectLanguage(text){
+  return /[^\u0000-\u007f]/.test(text)?'auto':'en';
+}
+
+// ---------------- API FETCH ----------------
+async function fetchWikipedia(query){
+  try{
+    const res=await fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(query)}`);
+    const data=await res.json();
+    return data.extract || "";
+  }catch(e){ return ""; }
+}
+
+async function fetchDuckDuckGo(query){
+  try{
+    const res=await fetch(`https://api.duckduckgo.com/?q=${encodeURIComponent(query)}&format=json&no_redirect=1`);
+    const data=await res.json();
+    return data.AbstractText || "";
+  }catch(e){ return ""; }
+}
+
+async function fetchRestCountries(query){
+  try{
+    const res=await fetch(`https://restcountries.com/v3.1/name/${encodeURIComponent(query)}`);
+    const data=await res.json();
+    if(data[0]){
+      return `Country: ${data[0].name.common}, Capital: ${data[0].capital?.[0] || 'N/A'}, Population: ${data[0].population}`;
+    }
+    return "";
+  }catch(e){ return ""; }
+}
+
+async function fetchWeather(city){
+  try{
+    const res=await fetch(`https://wttr.in/${encodeURIComponent(city)}?format=3`);
+    const text = await res.text();
+    return text || "";
+  }catch(e){ return ""; }
+}
+
+async function translateText(text,targetLang='en'){
+  try{
+    const res=await fetch('https://libretranslate.de/translate',{
+      method:'POST',
+      body: JSON.stringify({q:text, source:'auto', target:targetLang}),
+      headers:{'Content-Type':'application/json'}
+    });
+    const data=await res.json();
+    return data.translatedText || text;
+  }catch(e){ return text; }
+}
+
+// ---------------- SYNTHESIS ----------------
+async function synthesize(query,answers){
+  let combined = answers.filter(a=>a).join(' ');
+  combined = combined.length>800? combined.slice(0,800)+'...' : combined;
+  return "Traveler, here’s what I discovered: "+combined;
+}
+
+// ---------------- QUERY HANDLER ----------------
+async function handleQuery(query){
+  appendMessage('user',query);
+
+  if(sessionStorage.getItem(query)){
+    const ans=sessionStorage.getItem(query);
+    appendMessage('ai',ans);
+    speak(ans);
+    return;
+  }
+
+  let sources = [];
+
+  if(cache[query]) sources.push(cache[query]);
+  sources.push(await fetchWikipedia(query));
+  sources.push(await fetchDuckDuckGo(query));
+  sources.push(await fetchRestCountries(query));
+  sources.push(await fetchWeather(query));
+
+  const finalAnswer = await synthesize(query,sources);
+
+  sessionStorage.setItem(query,finalAnswer);
+  appendMessage('ai',finalAnswer);
+  speak(finalAnswer);
+}
+
+// ---------------- VOICE ----------------
+function speak(text){
+  if('speechSynthesis' in window){
+    const u=new SpeechSynthesisUtterance(text);
+    u.lang='en-US';
+    speechSynthesis.speak(u);
+  }
+}
+
+function startVoiceRecognition(){
+  if(!('webkitSpeechRecognition' in window)){ alert("Voice not supported"); return;}
+  const r=new webkitSpeechRecognition();
+  r.lang='en-US'; r.interimResults=false; r.maxAlternatives=1;
+  r.start();
+  r.onresult=(e)=>{
+    const s=e.results[0][0].transcript;
+    input.value=s;
+    handleQuery(s);
+  }
+}
+
+// ---------------- EVENTS ----------------
+sendBtn.addEventListener('click',()=>{
+  const q=input.value.trim(); if(q){ handleQuery(q); input.value=''; }
+});
+input.addEventListener('keypress',(e)=>{ if(e.key==='Enter') sendBtn.click(); });
+voiceBtn.addEventListener('click', startVoiceRecognition);
+</script>
+
+</body>
+</html>
